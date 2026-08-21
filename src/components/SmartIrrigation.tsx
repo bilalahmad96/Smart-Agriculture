@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Droplets, Power, ShieldAlert, CheckCircle2, ArrowDown } from 'lucide-react';
 import { SensorData } from '../types';
 import { useLanguage } from '../context/LanguageContext';
@@ -13,12 +13,26 @@ export const SmartIrrigation: React.FC<SmartIrrigationProps> = ({ sensorData, se
   const [pumpStatus, setPumpStatus] = useState<boolean>(false);
   const [autoMode, setAutoMode] = useState<boolean>(true);
   const [irrigationNotice, setIrrigationNotice] = useState<string | null>(null);
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
 
   const targetMin = 55;
   const targetMax = 70;
   const isMoistureLow = sensorData.soilMoisture < targetMin;
 
   const handleTogglePump = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+
     if (!pumpStatus) {
       if (sensorData.soilMoisture > 75) {
         setIrrigationNotice(
@@ -50,13 +64,12 @@ export const SmartIrrigation: React.FC<SmartIrrigationProps> = ({ sensorData, se
       );
       
       // Simulate moisture increase while pump is ON
-      const timer = setTimeout(() => {
+      timerRef.current = setTimeout(() => {
         setSensorData((prev) => ({
           ...prev,
           soilMoisture: Math.min(85, prev.soilMoisture + 12),
         }));
       }, 3000);
-      return () => clearTimeout(timer);
     } else {
       setPumpStatus(false);
       setIrrigationNotice(

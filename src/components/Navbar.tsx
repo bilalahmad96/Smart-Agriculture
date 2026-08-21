@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Sprout, 
   Activity, 
@@ -17,9 +17,14 @@ import {
   Radio,
   Check,
   Zap,
-  Globe
+  Globe,
+  User,
+  LogOut,
+  ChevronDown,
+  ShieldCheck
 } from 'lucide-react';
 import { useLanguage, Language } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 
 interface NavbarProps {
   activeTab: string;
@@ -41,7 +46,28 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenChatModal,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
   const { language, setLanguage, trans } = useLanguage();
+  const { 
+    user, 
+    isAuthenticated, 
+    openAuthModal, 
+    openProfileModal, 
+    logout 
+  } = useAuth();
+
+  // Close user dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setIsUserMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
 
   // Grouped Navigation Items with dynamic translation support
   const navCategories = [
@@ -175,6 +201,74 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="sm:hidden text-xs">AI</span>
               </button>
 
+              {/* 3. 🔐 AUTHENTICATION BUTTON / USER ACCOUNT MENU */}
+              {!isAuthenticated ? (
+                <button
+                  onClick={() => openAuthModal('signup')}
+                  className="flex items-center space-x-1.5 px-3 sm:px-3.5 py-2 bg-[#507D2A] hover:bg-[#1A1A1A] text-[#FDFCF7] text-[11px] sm:text-xs font-bold uppercase tracking-wider rounded-lg shadow-sm hover:shadow-md transition-all active:scale-[0.98]"
+                  title="Login or Sign Up with Mobile OTP"
+                >
+                  <User className="w-3.5 h-3.5 text-emerald-200" />
+                  <span className="whitespace-nowrap">Login / Sign Up</span>
+                </button>
+              ) : (
+                <div className="relative" ref={userMenuRef}>
+                  <button
+                    onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+                    className="flex items-center space-x-1.5 sm:space-x-2 px-2 sm:px-2.5 py-1.5 bg-[#F4F5EE] hover:bg-[#E8EBDF] border border-[#507D2A]/30 rounded-lg text-xs font-bold text-[#1A1A1A] transition-all shadow-2xs"
+                    title="Farmer Profile & Account"
+                  >
+                    <div className="w-6 h-6 rounded-full bg-[#507D2A] text-[#FDFCF7] flex items-center justify-center text-[11px] font-bold shadow-xs">
+                      {user?.fullName ? user.fullName.charAt(0).toUpperCase() : 'F'}
+                    </div>
+                    <div className="hidden sm:block text-left">
+                      <span className="block font-serif font-bold text-xs text-[#1A1A1A] max-w-[100px] truncate leading-tight">
+                        {user?.fullName?.split(' ')[0] || 'Farmer'}
+                      </span>
+                    </div>
+                    <ChevronDown className="w-3.5 h-3.5 text-[#507D2A]" />
+                  </button>
+
+                  {/* Dropdown Menu */}
+                  {isUserMenuOpen && (
+                    <div className="absolute right-0 mt-2 w-56 bg-[#FDFCF7] border border-[#507D2A]/20 rounded-xl shadow-xl py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+                      <div className="px-4 py-2 border-b border-[#1A1A1A]/10">
+                        <div className="flex items-center space-x-1.5">
+                          <p className="text-xs font-bold text-[#1A1A1A] truncate">{user?.fullName}</p>
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                        </div>
+                        <p className="text-[10px] text-[#666666] font-mono mt-0.5">+91 {user?.phoneNumber}</p>
+                        <span className="inline-block text-[9px] font-bold uppercase tracking-wider text-[#507D2A] bg-[#507D2A]/10 px-1.5 py-0.5 rounded-sm mt-1">
+                          {user?.role || 'Farmer'}
+                        </span>
+                      </div>
+
+                      <button
+                        onClick={() => {
+                          setIsUserMenuOpen(false);
+                          openProfileModal();
+                        }}
+                        className="w-full text-left px-4 py-2 text-xs text-[#1A1A1A] hover:bg-[#F4F5EE] flex items-center space-x-2 font-medium"
+                      >
+                        <User className="w-3.5 h-3.5 text-[#507D2A]" />
+                        <span>Profile & Farm Details</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          setIsUserMenuOpen(false);
+                          logout();
+                        }}
+                        className="w-full text-left px-4 py-2 text-xs text-rose-600 hover:bg-rose-50 flex items-center space-x-2 font-medium border-t border-[#1A1A1A]/5"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Log Out</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Realtime Mode Indicator */}
               <div className="hidden lg:flex items-center space-x-2 px-3 py-1.5 bg-[#F4F5EE] border border-[#507D2A]/20 rounded-full text-xs">
                 <span className="relative flex h-2 w-2">
@@ -259,8 +353,70 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Menu Content Grid */}
-          <div className="max-w-7xl w-full mx-auto px-4 sm:px-8 py-8 flex-1 flex flex-col justify-between">
+          <div className="max-w-7xl w-full mx-auto px-4 sm:px-8 py-6 flex-1 flex flex-col justify-between">
             <div>
+              {/* Mobile Farmer Account Card */}
+              <div className="mb-6 p-4 bg-white border border-[#507D2A]/20 rounded-xl shadow-xs flex items-center justify-between gap-4">
+                {!isAuthenticated ? (
+                  <div className="flex items-center justify-between w-full">
+                    <div className="flex items-center space-x-3">
+                      <div className="w-10 h-10 rounded-full bg-[#F4F5EE] border border-[#507D2A]/30 flex items-center justify-center text-[#507D2A]">
+                        <User className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-bold text-[#1A1A1A]">Farmer Access</h4>
+                        <p className="text-[11px] text-[#666666]">Password-free 6-digit OTP authentication</p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setIsMenuOpen(false);
+                        openAuthModal('signup');
+                      }}
+                      className="px-4 py-2 bg-[#507D2A] text-[#FDFCF7] rounded-lg text-xs font-bold uppercase tracking-wider hover:bg-[#1A1A1A] transition-colors"
+                    >
+                      Login / Sign Up
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between w-full">
+                    <div className="flex items-center space-x-3">
+                      <div className="w-10 h-10 rounded-full bg-[#507D2A] text-[#FDFCF7] flex items-center justify-center font-serif text-sm font-bold shadow-xs">
+                        {user?.fullName ? user.fullName.charAt(0).toUpperCase() : 'F'}
+                      </div>
+                      <div>
+                        <div className="flex items-center space-x-1">
+                          <h4 className="text-xs font-bold text-[#1A1A1A]">{user?.fullName}</h4>
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                        </div>
+                        <p className="text-[11px] text-[#666666] font-mono">+91 {user?.phoneNumber} &bull; {user?.age} yrs</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <button
+                        onClick={() => {
+                          setIsMenuOpen(false);
+                          openProfileModal();
+                        }}
+                        className="px-3 py-1.5 bg-[#F4F5EE] hover:bg-[#E8EBDF] border border-[#1A1A1A]/10 text-xs font-bold text-[#1A1A1A] rounded-lg transition-colors"
+                      >
+                        Profile
+                      </button>
+                      <button
+                        onClick={() => {
+                          setIsMenuOpen(false);
+                          logout();
+                        }}
+                        className="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg transition-colors"
+                        title="Log Out"
+                      >
+                        <LogOut className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* System Quick Controls Bar inside 3-Line Menu */}
               <div className="mb-8 p-4 bg-[#F4F5EE] border border-[#507D2A]/20 rounded-lg flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center space-x-3">

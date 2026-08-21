@@ -4,7 +4,6 @@ import {
   Send, 
   User, 
   Sparkles, 
-  Volume2, 
   Copy, 
   Check, 
   ShieldAlert, 
@@ -16,10 +15,19 @@ import {
   Layers,
   Bug,
   HelpCircle,
-  X
+  X,
+  Mic,
+  AlertCircle,
+  Volume2
 } from 'lucide-react';
 import { ChatMessage, SensorData, FarmField } from '../types';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage, Language } from '../context/LanguageContext';
+import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
+import { useTextToSpeech } from '../hooks/useTextToSpeech';
+import { VoiceInputButton } from './VoiceInputButton';
+import { SpeakerButton } from './SpeakerButton';
+import { ChatLanguageSelector } from './ChatLanguageSelector';
+import { getVoiceLanguageConfig } from '../data/voiceLanguages';
 
 interface AIChatbotProps {
   sensorData: SensorData;
@@ -34,7 +42,23 @@ export const AIChatbot: React.FC<AIChatbotProps> = ({
   isModalMode = false,
   onClose 
 }) => {
-  const { language, trans } = useLanguage();
+  const { language, setLanguage, trans } = useLanguage();
+  const [chatLanguage, setChatLanguage] = useState<string>(language);
+
+  // Sync chat language with global language when global language changes
+  useEffect(() => {
+    setChatLanguage(language);
+  }, [language]);
+
+  const handleLanguageChange = (newLang: string) => {
+    setChatLanguage(newLang);
+    if (newLang === 'mr' || newLang === 'hi' || newLang === 'en') {
+      setLanguage(newLang as Language);
+    }
+  };
+
+  const langConfig = getVoiceLanguageConfig(chatLanguage);
+
   // Localized welcome text generator
   const getWelcomeText = (lang: string, sData: SensorData) => {
     if (lang === 'mr') {
@@ -47,7 +71,7 @@ export const AIChatbot: React.FC<AIChatbotProps> = ({
 - मातीचे तापमान: **${sData.soilTemp}°C**
 - NPK पोषणद्रव्ये: **${sData.nitrogen}-${sData.phosphorus}-${sData.potassium} mg/kg**
 
-तुम्हाला पिके, सिंचन, खते, रोग-किडी किंवा हवामानाबद्दल कोणताही प्रश्न असल्यास खालील बटणावर दाबा किंवा विचारा!`;
+🎤 **आवाजाचा वापर करा**: खालील **"बोलण्यासाठी दाबा"** बटणावर दाबून तुमचा प्रश्न थेट मराठीत बोला, किंवा **"उत्तर ऐका"** बटणावर दाबून उत्तर आवाजात ऐका!`;
     } else if (lang === 'hi') {
       return `### 🌱 नमस्कार किसान भाइयों!
 मैं आपका **AI किसान सहायक** हूँ। आपके खेत के लाइव सेंसर डेटा से सीधे जुड़ा हुआ हूँ।
@@ -58,7 +82,7 @@ export const AIChatbot: React.FC<AIChatbotProps> = ({
 - मिट्टी का तापमान: **${sData.soilTemp}°C**
 - NPK पोषक तत्व: **${sData.nitrogen}-${sData.phosphorus}-${sData.potassium} mg/kg**
 
-फसल सलाह, सिंचाई, उर्वरक, कीट नियंत्रण या मौसम के बारे में कोई भी सवाल नीचे टाइप करें या त्वरित बटन दबाएं!`;
+🎤 **आवाज का उपयोग करें**: नीचे **"बोलने के लिए दबाएँ"** बटन दबाकर अपना सवाल सीधे बोलें, या **"उत्तर सुनें"** बटन दबाकर उत्तर सुनें!`;
     } else {
       return `### 🌱 Welcome to AI Farmer Assistant
 I am your agronomic advisor, directly linked to your live farm telemetry.
@@ -69,7 +93,7 @@ I am your agronomic advisor, directly linked to your live farm telemetry.
 - Soil Temp: **${sData.soilTemp}°C**
 - NPK Levels: **${sData.nitrogen}-${sData.phosphorus}-${sData.potassium} mg/kg**
 
-Feel free to ask about crop suitability, drip irrigation, pest prevention, or fertilizer management!`;
+🎤 **Voice Enabled**: Press the **"Speak"** button to speak your question naturally, or tap **"Listen"** on any response to hear it read aloud!`;
     }
   };
 
@@ -77,7 +101,7 @@ Feel free to ask about crop suitability, drip irrigation, pest prevention, or fe
     {
       id: 'welcome-msg',
       sender: 'ai',
-      text: getWelcomeText(language, sensorData),
+      text: getWelcomeText(chatLanguage, sensorData),
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     }
   ]);
@@ -85,7 +109,56 @@ Feel free to ask about crop suitability, drip irrigation, pest prevention, or fe
   const [isLoading, setIsLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [micBannerDismissed, setMicBannerDismissed] = useState(false);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+
+  // Text-To-Speech Hook
+  const {
+    isSpeaking,
+    activeMessageId,
+    isSupported: isTtsSupported,
+    speak,
+    stop: stopSpeaking,
+  } = useTextToSpeech({
+    onError: (err) => console.warn('TTS error:', err),
+  });
+
+  // Speech-To-Text Hook
+  const {
+    isListening,
+    isProcessing: isSpeechProcessing,
+    interimTranscript,
+    error: speechError,
+    errorCode: speechErrorCode,
+    isSupported: isSttSupported,
+    permissionDenied: micPermissionDenied,
+    startListening,
+    stopListening,
+    resetTranscript,
+  } = useSpeechRecognition({
+    onResult: (finalText) => {
+      setInputQuery(finalText);
+      // Auto-send if the speech has substantial length
+      if (finalText.trim().length > 3) {
+        handleSendMessage(finalText);
+      }
+    },
+    onError: (msg, code) => {
+      console.warn('Speech recognition error:', code, msg);
+    },
+  });
+
+  // Toggle Microphone
+  const handleToggleMic = () => {
+    if (isListening) {
+      stopListening();
+    } else {
+      stopSpeaking(); // Stop any reading before listening
+      setMicBannerDismissed(false);
+      resetTranscript();
+      startListening(langConfig.speechRecognitionLocale);
+    }
+  };
 
   // Update initial welcome message text when language changes without resetting ongoing conversations
   useEffect(() => {
@@ -95,16 +168,16 @@ Feel free to ask about crop suitability, drip irrigation, pest prevention, or fe
         {
           id: 'welcome-msg',
           sender: 'ai',
-          text: getWelcomeText(language, sensorData),
+          text: getWelcomeText(chatLanguage, sensorData),
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         }
       ];
     });
-  }, [language]);
+  }, [chatLanguage]);
 
   // Farmer-focused Quick Action categories
   const quickCategories = [
-    { id: 'all', label: language === 'mr' ? 'सर्व प्रश्न' : language === 'hi' ? 'सभी प्रश्न' : 'All Queries', icon: Sparkles },
+    { id: 'all', label: chatLanguage === 'mr' ? 'सर्व प्रश्न' : chatLanguage === 'hi' ? 'सभी प्रश्न' : 'All Queries', icon: Sparkles },
     { id: 'crops', label: trans.quickCrops, icon: Sprout },
     { id: 'irrigation', label: trans.quickIrrigation, icon: Droplets },
     { id: 'fertilizer', label: trans.quickFertilizer, icon: Layers },
@@ -114,7 +187,7 @@ Feel free to ask about crop suitability, drip irrigation, pest prevention, or fe
 
   // Dynamic suggestion prompts based on active category and language
   const getSuggestionPrompts = () => {
-    if (language === 'mr') {
+    if (chatLanguage === 'mr') {
       switch (activeCategory) {
         case 'crops':
           return [
@@ -154,7 +227,7 @@ Feel free to ask about crop suitability, drip irrigation, pest prevention, or fe
             `मातीचा सामू (pH) ${sensorData.soilPH} आहे, सुधारणा कशी करावी?`
           ];
       }
-    } else if (language === 'hi') {
+    } else if (chatLanguage === 'hi') {
       switch (activeCategory) {
         case 'crops':
           return [
@@ -250,6 +323,10 @@ Feel free to ask about crop suitability, drip irrigation, pest prevention, or fe
     const textToSend = queryText || inputQuery;
     if (!textToSend.trim() || isLoading) return;
 
+    // Stop speaking and stop listening when sending
+    stopSpeaking();
+    stopListening();
+
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
       sender: 'user',
@@ -258,7 +335,7 @@ Feel free to ask about crop suitability, drip irrigation, pest prevention, or fe
     };
 
     setMessages((prev) => [...prev, userMsg]);
-    if (!queryText) setInputQuery('');
+    setInputQuery('');
     setIsLoading(true);
     setTimeout(() => scrollChatContainer(), 50);
 
@@ -270,20 +347,23 @@ Feel free to ask about crop suitability, drip irrigation, pest prevention, or fe
           message: textToSend,
           sensors: sensorData,
           field: activeField,
-          language: language,
+          language: chatLanguage,
         }),
       });
 
       const data = await response.json();
 
+      const aiMsgId = `ai-${Date.now()}`;
+      const aiReplyText = data.reply || (chatLanguage === 'mr' 
+        ? 'माफ करा, माहिती मिळवण्यात अडचण आली. कृपया पुन्हा प्रयत्न करा.' 
+        : chatLanguage === 'hi'
+        ? 'क्षमा करें, सलाह प्राप्त करने में त्रुटि हुई। कृपया पुनः प्रयास करें।'
+        : 'I processed your request, but could not retrieve a detailed agronomic response.');
+
       const aiMsg: ChatMessage = {
-        id: `ai-${Date.now()}`,
+        id: aiMsgId,
         sender: 'ai',
-        text: data.reply || (language === 'mr' 
-          ? 'माफ करा, माहिती मिळवण्यात अडचण आली. कृपया पुन्हा प्रयत्न करा.' 
-          : language === 'hi'
-          ? 'क्षमा करें, सलाह प्राप्त करने में त्रुटि हुई। कृपया पुनः प्रयास करें।'
-          : 'I processed your request, but could not retrieve a detailed agronomic response.'),
+        text: aiReplyText,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
 
@@ -291,10 +371,10 @@ Feel free to ask about crop suitability, drip irrigation, pest prevention, or fe
       setTimeout(() => scrollChatContainer(), 80);
     } catch (err) {
       console.error('Chat error:', err);
-      const fallbackText = language === 'mr'
+      const fallbackText = chatLanguage === 'mr'
         ? `### ⚠️ माहिती सूचना
 कनेक्शनमध्ये थोडा वेळ लागत आहे. तुमच्या सध्याच्या मातीतील ओलावा (**${sensorData.soilMoisture}%**) आणि pH (**${sensorData.soilPH}**) नुसार पिकांसाठी ओलावा ५५% ते ७०% दरम्यान राखणे उत्तम ठरते.`
-        : language === 'hi'
+        : chatLanguage === 'hi'
         ? `### ⚠️ सूचना
 सर्वर से जुड़ने में समय लग रहा है। आपकी वर्तमान मिट्टी नमी (**${sensorData.soilMoisture}%**) और pH (**${sensorData.soilPH}**) के अनुसार नमी ५५% से ७०% बनाए रखना फसलों के लिए सर्वोत्तम है।`
         : `### ⚠️ Connection Notice
@@ -310,23 +390,6 @@ Network delay reaching AgriAI. Based on soil moisture (**${sensorData.soilMoistu
       setTimeout(() => scrollChatContainer(), 80);
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const handleTextToSpeech = (text: string) => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const cleanText = text.replace(/[*#_`]/g, '');
-      const utterance = new SpeechSynthesisUtterance(cleanText);
-      utterance.rate = 0.95;
-      if (language === 'mr') {
-        utterance.lang = 'mr-IN';
-      } else if (language === 'hi') {
-        utterance.lang = 'hi-IN';
-      } else {
-        utterance.lang = 'en-US';
-      }
-      window.speechSynthesis.speak(utterance);
     }
   };
 
@@ -401,6 +464,26 @@ Network delay reaching AgriAI. Based on soil moisture (**${sensorData.soilMoistu
         </div>
       )}
 
+      {/* Control & Language Bar */}
+      <div className="bg-[#F4F5EE] border border-[#1A1A1A]/10 rounded-xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+        <ChatLanguageSelector
+          currentLanguage={chatLanguage}
+          onSelectLanguage={handleLanguageChange}
+          disabled={isLoading || isListening}
+        />
+
+        <div className="flex items-center space-x-2 text-xs font-medium text-[#4A4A4A]">
+          <span className="flex items-center space-x-1 bg-white px-2.5 py-1 rounded-md border border-[#1A1A1A]/10">
+            <Mic className="w-3.5 h-3.5 text-[#507D2A]" />
+            <span>{chatLanguage === 'mr' ? 'आवाज इनपुट चालू' : chatLanguage === 'hi' ? 'वॉइस इनपुट सक्रिय' : 'Voice Enabled'}</span>
+          </span>
+          <span className="flex items-center space-x-1 bg-white px-2.5 py-1 rounded-md border border-[#1A1A1A]/10">
+            <Volume2 className="w-3.5 h-3.5 text-[#507D2A]" />
+            <span>{chatLanguage === 'mr' ? 'आवाज वाचन चालू' : chatLanguage === 'hi' ? 'वॉइस वाचन सक्रिय' : 'TTS Enabled'}</span>
+          </span>
+        </div>
+      </div>
+
       {/* Live Sensor Memory Bar */}
       <div className="bg-[#507D2A] text-[#FDFCF7] rounded-xl p-3.5 sm:p-4 border border-[#507D2A] flex flex-wrap items-center justify-between gap-3 text-xs shadow-xs">
         <div className="flex items-center space-x-2">
@@ -423,6 +506,38 @@ Network delay reaching AgriAI. Based on soil moisture (**${sensorData.soilMoistu
         </div>
       </div>
 
+      {/* Microphone Permission Warning / Notice */}
+      {micPermissionDenied && !micBannerDismissed && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 text-amber-900 flex items-start justify-between gap-3 text-xs sm:text-sm animate-in fade-in duration-200">
+          <div className="flex items-start space-x-3">
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <strong className="block font-bold">
+                {chatLanguage === 'mr'
+                  ? 'मायक्रोफोन परवानगी आवश्यक आहे'
+                  : chatLanguage === 'hi'
+                  ? 'माइक्रोफ़ोन अनुमति आवश्यक है'
+                  : 'Microphone Permission Required'}
+              </strong>
+              <p className="mt-0.5">
+                {chatLanguage === 'mr'
+                  ? 'कृपया आपल्या ब्राउझर सेटिंग्जमध्ये जाऊन मायक्रोफोन परवानगी सुरू (Allow) करा. आपण खाली टाइप करूनही प्रश्न विचारू शकता.'
+                  : chatLanguage === 'hi'
+                  ? 'कृपया अपने ब्राउज़र सेटिंग्स में जाकर माइक्रोफ़ोन की अनुमति चालू (Allow) करें। आप नीचे टाइप करके भी सवाल पूछ सकते हैं।'
+                  : 'Microphone permission is required to use voice input. Please allow microphone access in your browser settings, or continue typing below.'}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => setMicBannerDismissed(true)}
+            className="p-1 hover:bg-amber-100 rounded-md text-amber-700"
+            aria-label="Dismiss warning"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Quick Action Category Tabs for Farmers */}
       <div className="space-y-2">
         <div className="flex items-center space-x-2 text-xs font-bold uppercase tracking-wider text-[#507D2A]">
@@ -437,7 +552,7 @@ Network delay reaching AgriAI. Based on soil moisture (**${sensorData.soilMoistu
               <button
                 key={cat.id}
                 onClick={() => setActiveCategory(cat.id)}
-                className={`flex items-center space-x-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all border shadow-2xs ${
+                className={`flex items-center space-x-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all border shadow-2xs cursor-pointer ${
                   isSelected 
                     ? 'bg-[#507D2A] text-[#FDFCF7] border-[#507D2A] shadow-sm' 
                     : 'bg-[#F4F5EE] hover:bg-[#E8EBDF] text-[#1A1A1A] border-[#1A1A1A]/10'
@@ -452,12 +567,14 @@ Network delay reaching AgriAI. Based on soil moisture (**${sensorData.soilMoistu
       </div>
 
       {/* Chat Window Container */}
-      <div className="bg-white rounded-xl border border-[#1A1A1A]/15 shadow-sm flex flex-col h-[520px] sm:h-[600px] overflow-hidden">
+      <div className="bg-white rounded-xl border border-[#1A1A1A]/15 shadow-sm flex flex-col h-[540px] sm:h-[620px] overflow-hidden">
         
         {/* Chat Messages Feed */}
         <div ref={messagesContainerRef} className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-6 bg-[#FCFBF7]">
           {messages.map((msg) => {
             const isUser = msg.sender === 'user';
+            const isThisMsgSpeaking = isSpeaking && activeMessageId === msg.id;
+
             return (
               <div
                 key={msg.id}
@@ -473,16 +590,18 @@ Network delay reaching AgriAI. Based on soil moisture (**${sensorData.soilMoistu
                   {isUser ? <User className="w-5 h-5" /> : <Bot className="w-5 h-5 text-[#507D2A]" />}
                 </div>
 
-                <div className={`max-w-[90%] sm:max-w-[80%] space-y-2`}>
+                <div className={`max-w-[92%] sm:max-w-[85%] space-y-2`}>
                   <div
                     className={`p-4 sm:p-5 rounded-xl shadow-2xs ${
                       isUser
                         ? 'bg-[#507D2A] text-[#FDFCF7]'
+                        : isThisMsgSpeaking
+                        ? 'bg-white border-2 border-[#507D2A] text-[#1A1A1A] ring-2 ring-[#507D2A]/20'
                         : 'bg-white border border-[#1A1A1A]/10 text-[#1A1A1A]'
                     }`}
                   >
                     {isUser ? (
-                      <p className="text-sm sm:text-base font-medium">{msg.text}</p>
+                      <p className="text-sm sm:text-base font-medium leading-relaxed">{msg.text}</p>
                     ) : (
                       <div className="prose max-w-none">
                         {renderMarkdownText(msg.text)}
@@ -492,23 +611,26 @@ Network delay reaching AgriAI. Based on soil moisture (**${sensorData.soilMoistu
 
                   {/* Action Toolbar for AI message */}
                   {!isUser && (
-                    <div className="flex items-center space-x-3 text-xs text-[#4A4A4A] px-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#4A4A4A] px-1">
                       <span className="font-mono text-[11px]">{msg.timestamp}</span>
                       <span>•</span>
+                      
+                      {/* Speaker / Text-to-Speech Button */}
+                      <SpeakerButton
+                        isSpeaking={isThisMsgSpeaking}
+                        isSupported={isTtsSupported}
+                        language={chatLanguage}
+                        onClick={() => speak(msg.text, chatLanguage, msg.id)}
+                      />
+
+                      {/* Copy Text Button */}
                       <button
                         onClick={() => handleCopyText(msg.id, msg.text)}
-                        className="hover:text-[#507D2A] flex items-center space-x-1 transition-colors font-semibold uppercase tracking-wider text-[11px]"
+                        className="hover:text-[#507D2A] px-2 py-1 rounded bg-[#F4F5EE] hover:bg-[#E8EBDF] border border-[#1A1A1A]/10 flex items-center space-x-1 transition-colors font-semibold uppercase tracking-wider text-[11px] cursor-pointer"
+                        title={trans.copyBtn}
                       >
                         {copiedId === msg.id ? <Check className="w-3 h-3 text-[#507D2A]" /> : <Copy className="w-3 h-3" />}
                         <span>{copiedId === msg.id ? trans.copiedBtn : trans.copyBtn}</span>
-                      </button>
-                      <button
-                        onClick={() => handleTextToSpeech(msg.text)}
-                        className="hover:text-[#507D2A] flex items-center space-x-1 transition-colors font-semibold uppercase tracking-wider text-[11px]"
-                        title={trans.listenAudioBtn}
-                      >
-                        <Volume2 className="w-3.5 h-3.5 text-[#507D2A]" />
-                        <span>{trans.listenAudioBtn}</span>
                       </button>
                     </div>
                   )}
@@ -531,6 +653,39 @@ Network delay reaching AgriAI. Based on soil moisture (**${sensorData.soilMoistu
           )}
         </div>
 
+        {/* Live Speech Recognition Overlay Banner */}
+        {isListening && (
+          <div className="px-4 py-3 bg-rose-50 border-t border-rose-200 flex items-center justify-between gap-3 animate-in fade-in duration-150">
+            <div className="flex items-center space-x-3 flex-1 min-w-0">
+              <span className="relative flex h-3.5 w-3.5 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-rose-600"></span>
+              </span>
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-bold text-rose-800 flex items-center space-x-1.5">
+                  <span>
+                    {chatLanguage === 'mr'
+                      ? 'मायक्रोफोन चालू आहे... स्पष्ट बोला'
+                      : chatLanguage === 'hi'
+                      ? 'माइक्रोफ़ोन चालू है... स्पष्ट बोलें'
+                      : 'Microphone Active... Speak clearly'}
+                  </span>
+                  <span className="text-[11px] text-rose-600 font-normal">({langConfig.nativeName})</span>
+                </div>
+                <p className="text-xs sm:text-sm text-rose-950 truncate font-medium mt-0.5 italic">
+                  {interimTranscript || (chatLanguage === 'mr' ? 'तुमचा आवाज ऐकत आहे...' : chatLanguage === 'hi' ? 'आपकी आवाज सुन रहे हैं...' : 'Listening for your voice...')}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={stopListening}
+              className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-md text-xs font-bold shrink-0 cursor-pointer shadow-2xs"
+            >
+              {chatLanguage === 'mr' ? 'पूर्ण झाले' : chatLanguage === 'hi' ? 'हो गया' : 'Done'}
+            </button>
+          </div>
+        )}
+
         {/* Prompt Suggestions Bar */}
         <div className="p-3 bg-[#F4F5EE] border-t border-[#1A1A1A]/10 overflow-x-auto flex items-center space-x-2 scrollbar-none">
           <span className="text-xs uppercase tracking-wider font-bold text-[#507D2A] shrink-0 px-1.5 flex items-center space-x-1">
@@ -541,31 +696,47 @@ Network delay reaching AgriAI. Based on soil moisture (**${sensorData.soilMoistu
             <button
               key={i}
               onClick={() => handleSendMessage(prompt)}
-              disabled={isLoading}
-              className="shrink-0 px-3.5 py-2 bg-white hover:bg-[#507D2A] text-[#1A1A1A] hover:text-[#FDFCF7] rounded-lg text-xs sm:text-sm font-medium border border-[#1A1A1A]/10 transition-all text-left shadow-2xs hover:border-[#507D2A]"
+              disabled={isLoading || isListening}
+              className="shrink-0 px-3.5 py-2 bg-white hover:bg-[#507D2A] text-[#1A1A1A] hover:text-[#FDFCF7] rounded-lg text-xs sm:text-sm font-medium border border-[#1A1A1A]/10 transition-all text-left shadow-2xs hover:border-[#507D2A] cursor-pointer"
             >
               {prompt}
             </button>
           ))}
         </div>
 
-        {/* Chat Input Field */}
+        {/* Chat Input Field with Microphone Button */}
         <div className="p-3 sm:p-4 bg-white border-t border-[#1A1A1A]/10 flex items-center space-x-2 sm:space-x-3">
           <input
             type="text"
             value={inputQuery}
             onChange={(e) => setInputQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
-            placeholder={trans.chatPlaceholder}
+            placeholder={
+              isListening
+                ? (chatLanguage === 'mr' ? 'ऐकत आहे... बोला...' : chatLanguage === 'hi' ? 'सुन रहे हैं... बोलिए...' : 'Listening... Speak now...')
+                : trans.chatPlaceholder
+            }
             disabled={isLoading}
             className="flex-1 bg-[#FDFCF7] text-[#1A1A1A] placeholder-[#666666] text-sm sm:text-base rounded-lg px-4 py-3 border border-[#1A1A1A]/20 focus:outline-none focus:border-[#507D2A] focus:ring-1 focus:ring-[#507D2A] transition-colors"
           />
+
+          {/* Farmer-Friendly Voice Input Button */}
+          <VoiceInputButton
+            isListening={isListening}
+            isProcessing={isSpeechProcessing}
+            isSupported={isSttSupported}
+            language={chatLanguage}
+            onClick={handleToggleMic}
+            disabled={isLoading}
+          />
+
+          {/* Send Button */}
           <button
             onClick={() => handleSendMessage()}
             disabled={isLoading || !inputQuery.trim()}
-            className="px-5 sm:px-6 py-3 bg-[#507D2A] hover:bg-[#1A1A1A] disabled:opacity-50 text-[#FDFCF7] font-bold text-xs sm:text-sm uppercase tracking-wider rounded-lg shadow-2xs flex items-center space-x-2 transition-all shrink-0 cursor-pointer"
+            className="px-4 sm:px-6 py-3 bg-[#507D2A] hover:bg-[#1A1A1A] disabled:opacity-50 text-[#FDFCF7] font-bold text-xs sm:text-sm uppercase tracking-wider rounded-lg shadow-2xs flex items-center space-x-2 transition-all shrink-0 cursor-pointer"
           >
-            <span>{trans.sendBtn}</span>
+            <span className="hidden sm:inline">{trans.sendBtn}</span>
             <Send className="w-4 h-4" />
           </button>
         </div>
@@ -576,7 +747,7 @@ Network delay reaching AgriAI. Based on soil moisture (**${sensorData.soilMoistu
       <div className="bg-[#F4F5EE] p-4 rounded-xl border border-[#507D2A]/20 text-xs sm:text-sm text-[#4A4A4A] flex items-start space-x-3">
         <ShieldAlert className="w-5 h-5 text-[#507D2A] shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          <strong>{language === 'mr' ? 'शेतकरी सल्ला सूचना:' : language === 'hi' ? 'किसान सुरक्षा सलाह:' : 'Agronomic Safety Advisory:'}</strong> {trans.safetyAdvisoryText}
+          <strong>{chatLanguage === 'mr' ? 'शेतकरी सल्ला सूचना:' : chatLanguage === 'hi' ? 'किसान सुरक्षा सलाह:' : 'Agronomic Safety Advisory:'}</strong> {trans.safetyAdvisoryText}
         </p>
       </div>
     </div>
@@ -599,8 +770,12 @@ Network delay reaching AgriAI. Based on soil moisture (**${sensorData.soilMoistu
             </div>
             {onClose && (
               <button
-                onClick={onClose}
-                className="p-2 hover:bg-[#1A1A1A] rounded-lg transition-colors text-[#FDFCF7]"
+                onClick={() => {
+                  stopSpeaking();
+                  stopListening();
+                  onClose();
+                }}
+                className="p-2 hover:bg-[#1A1A1A] rounded-lg transition-colors text-[#FDFCF7] cursor-pointer"
                 aria-label="Close"
               >
                 <X className="w-5 h-5" />

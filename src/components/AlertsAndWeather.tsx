@@ -25,10 +25,10 @@ export const AlertsAndWeather: React.FC<AlertsAndWeatherProps> = ({ sensorData }
       severity: 'info',
       title: language === 'mr' ? 'मातीतील ओलावा स्थिर आहे' : language === 'hi' ? 'मिट्टी में नमी स्थिर है' : 'Moisture Level Stable',
       message: language === 'mr' 
-        ? `मातीतील ओलावा सध्या ${sensorData.moisture}%. पिकासाठी ही योग्य पातळी (५५% - ७०%) आहे.` 
+        ? `मातीतील ओलावा सध्या ${sensorData.soilMoisture}%. पिकासाठी ही योग्य पातळी (५५% - ७०%) आहे.` 
         : language === 'hi' 
-        ? `मिट्टी की नमी वर्तमान में ${sensorData.moisture}%। यह अनुकूल स्तर (55% - 70%) में है।` 
-        : `Soil moisture currently at ${sensorData.moisture}%. Within optimal target zone (55% - 70%).`,
+        ? `मिट्टी की नमी वर्तमान में ${sensorData.soilMoisture}%। यह अनुकूल स्तर (55% - 70%) में है।` 
+        : `Soil moisture currently at ${sensorData.soilMoisture}%. Within optimal target zone (55% - 70%).`,
       timestamp: language === 'mr' ? '१० मिनिटांपूर्वी' : language === 'hi' ? '10 मिनट पहले' : '10 mins ago',
       read: readState['a-1'] ?? false,
     },

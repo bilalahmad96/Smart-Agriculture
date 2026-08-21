@@ -13,11 +13,24 @@ import { AlertsAndWeather } from './components/AlertsAndWeather';
 import { FarmManagement } from './components/FarmManagement';
 import { AboutAndScope } from './components/AboutAndScope';
 import { CommunityAndFAQ } from './components/CommunityAndFAQ';
+import { AuthScreen } from './components/AuthScreen';
+import { WelcomeLoadingScreen } from './components/WelcomeLoadingScreen';
+import { UserProfileModal } from './components/UserProfileModal';
+import { useAuth } from './context/AuthContext';
+import { Sprout } from 'lucide-react';
 
 import { SensorData, SoilHealthScore, FarmField } from './types';
 import { initialSensorData, sampleFields } from './data/agriculturalData';
 
 export default function App() {
+  const { isAuthenticated, isLoading, user } = useAuth();
+
+  // Welcome Loading screen transition state
+  const [welcomeTransition, setWelcomeTransition] = useState<{
+    mode: 'login' | 'signup';
+    userName?: string;
+  } | null>(null);
+
   const [sensorData, setSensorData] = useState<SensorData>(initialSensorData);
   const [isSimulationMode, setIsSimulationMode] = useState<boolean>(true);
   const [isLiveUpdating, setIsLiveUpdating] = useState<boolean>(true);
@@ -67,9 +80,9 @@ export default function App() {
     };
   }, [sensorData]);
 
-  // Periodic sensor telemetry simulation drift
+  // Periodic sensor telemetry simulation drift (only runs when authenticated)
   useEffect(() => {
-    if (!isLiveUpdating || !isSimulationMode) return;
+    if (!isAuthenticated || !isLiveUpdating || !isSimulationMode) return;
 
     const interval = setInterval(() => {
       setSensorData((prev) => {
@@ -89,12 +102,52 @@ export default function App() {
     }, 4000);
 
     return () => clearInterval(interval);
-  }, [isLiveUpdating, isSimulationMode]);
+  }, [isAuthenticated, isLiveUpdating, isSimulationMode]);
 
   const activeField = fields.find((f) => f.id === activeFieldId) || fields[0];
 
+  // 1. Initial Session Verification Splash
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#FDFCF7] flex flex-col items-center justify-center space-y-4 text-[#1A1A1A]">
+        <div className="w-14 h-14 rounded-2xl bg-[#507D2A] text-[#FDFCF7] flex items-center justify-center shadow-lg animate-pulse">
+          <Sprout className="w-8 h-8" />
+        </div>
+        <div className="text-center space-y-1">
+          <h2 className="font-serif font-bold text-lg text-[#1A1A1A]">Smart Agriculture</h2>
+          <p className="text-xs text-[#8AA382] font-semibold tracking-wider uppercase">
+            Verifying Session...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // 2. Dedicated Full-Screen Welcome Loading Screen (1.5 - 2.5 seconds)
+  if (welcomeTransition) {
+    return (
+      <WelcomeLoadingScreen
+        mode={welcomeTransition.mode}
+        userName={welcomeTransition.userName || user?.fullName}
+        projectName="Smart Agriculture"
+        onComplete={() => setWelcomeTransition(null)}
+      />
+    );
+  }
+
+  // 3. Mandatory Full-Screen Authentication Gate (Protected Entry Point)
+  if (!isAuthenticated) {
+    return (
+      <AuthScreen
+        projectName="Smart Agriculture"
+        onAuthSuccess={(data) => setWelcomeTransition(data)}
+      />
+    );
+  }
+
+  // 4. Authenticated Main Smart Agriculture Platform
   return (
-    <div className="min-h-screen bg-[#FDFCF7] font-sans text-[#1A1A1A] selection:bg-[#507D2A] selection:text-[#FDFCF7] antialiased">
+    <div className="min-h-screen bg-[#FDFCF7] font-sans text-[#1A1A1A] selection:bg-[#507D2A] selection:text-[#FDFCF7] antialiased animate-in fade-in duration-500">
       
       {/* Sticky Top Navbar */}
       <Navbar
@@ -181,6 +234,10 @@ export default function App() {
           onClose={() => setIsChatModalOpen(false)}
         />
       )}
+
+      {/* 🌾 Authenticated Farmer Profile & Account Modal */}
+      <UserProfileModal />
     </div>
   );
 }
+

@@ -18,7 +18,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
-    const langName = language === 'hi' ? 'Hindi (हिन्दी)' : language === 'en' ? 'English' : 'Marathi (मराठी)';
+    const languageMap: Record<string, string> = {
+      mr: 'Marathi (मराठी)',
+      hi: 'Hindi (हिन्दी)',
+      en: 'English (India)',
+      gu: 'Gujarati (ગુજરાતી)',
+      kn: 'Kannada (ಕನ್ನಡ)',
+      te: 'Telugu (తెలుగు)',
+      ta: 'Tamil (தமிழ்)',
+      bn: 'Bengali (বাংলা)',
+      pa: 'Punjabi (ਪੰਜਾਬੀ)',
+    };
+    const langName = languageMap[language] || 'Marathi (मराठी)';
 
     const sensorContext = sensors
       ? `

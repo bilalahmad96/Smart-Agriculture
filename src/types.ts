@@ -108,3 +108,23 @@ export interface FeedbackEntry {
   comment: string;
   date: string;
 }
+
+export interface UserProfile {
+  id: string;
+  phoneNumber: string;
+  fullName: string;
+  age: number;
+  role?: string;
+  createdAt: string;
+  verified: boolean;
+  avatarColor?: string;
+  farmLocation?: string;
+}
+
+export interface AuthState {
+  user: UserProfile | null;
+  token: string | null;
+  isAuthenticated: boolean;
+  isLoading: boolean;
+}
+
