@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: #FDFCF7;
+    color: #1A1A1A;
+  }
+
+  h1, h2, h3, .font-serif {
+    font-family: 'Newsreader', Georgia, serif;
+  }
+}
+
+/* Editorial custom scrollbar & utility classes */
+.editorial-card {
+  background-color: #FFFFFF;
+  border: 1px solid rgba(26, 26, 26, 0.12);
+  box-shadow: 0 2px 12px -2px rgba(80, 125, 42, 0.06);
+}
+
+.editorial-card-sage {
+  background-color: #F4F5EE;
+  border: 1px solid rgba(80, 125, 42, 0.2);
+}
+
+.editorial-card-cream {
+  background-color: #FDFCF7;
+  border: 1px solid rgba(26, 26, 26, 0.1);
+}
+
+.editorial-pill {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+

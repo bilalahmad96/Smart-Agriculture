@@ -1,0 +1,6 @@
+{
+  "name": "Smart Agriculture IoT & AI Platform",
+  "description": "IoT-based real-time soil monitoring with AI-powered crop advisory chatbot, smart irrigation, and disease detection.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
